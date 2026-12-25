@@ -8,7 +8,7 @@ import {
 } from '@ionic/react';
 import { HabitEntity } from '@utils/HabitEntity';
 import DateEditModal from '@components/DateEditModal';
-import { UpdateOptions } from '@utils/HabitEntity';
+import { AppliedHabitEffect } from '@utils/HabitEffects';
 import { adjustColor, getContrastText } from '@utils/Utilities';
 import { useCurrentDate } from '@utils/useCurrentDate';
 
@@ -17,6 +17,7 @@ interface Props {
   onClose: () => void;
   onValueChange: (value: number, date: string) => Promise<void>;
   onDateSelected?: (date: string) => void;
+  onEffectsApplied?: (affected: AppliedHabitEffect[]) => void;
 }
 
 const HabitCalendar: React.FC<Props> = ({
@@ -24,6 +25,7 @@ const HabitCalendar: React.FC<Props> = ({
   onClose,
   onValueChange,
   onDateSelected,
+  onEffectsApplied,
 }) => {
   const globalToday = useCurrentDate();
   const [selectedDate, setSelectedDate] = useState<string>(globalToday);
@@ -56,11 +58,7 @@ const HabitCalendar: React.FC<Props> = ({
       if (habit.type === 'checkbox') {
         const dateValue = habit.history[date]?.quantity ?? 0;
         const newValue = dateValue > 0 ? 0 : 1;
-        onValueChange(newValue, date);
-      } else {
-        // For quantity type, directly use onValueChange without increment
-        const currentQuantity = habit.history[date]?.quantity || 0;
-        onValueChange(currentQuantity, date);
+        await onValueChange(newValue, date);
       }
     },
     [habit, onDateSelected, onValueChange]
@@ -68,16 +66,13 @@ const HabitCalendar: React.FC<Props> = ({
 
   const handleSaveDate = useCallback(
     async (quantity: number, goal: number) => {
-      const newValue: UpdateOptions = {
-        dateString: selectedDate,
-        history: {
-          [selectedDate]: { quantity, goal, note: habit.history[selectedDate]?.note },
-        },
-      };
-      await habit.update(newValue);
+      const affected = await habit.setValueForDate(quantity, selectedDate, goal);
+      if (affected.length > 0) {
+        onEffectsApplied?.(affected);
+      }
       setShowEditModal(false);
     },
-    [habit, selectedDate]
+    [habit, selectedDate, onEffectsApplied]
   );
 
   const handleNoteBlur = useCallback(async () => {

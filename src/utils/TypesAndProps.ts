@@ -7,6 +7,12 @@ export namespace Habit {
     quantity: number;
     goal: number;
     note?: string;
+    updatedAt?: number;
+  }
+
+  export interface Effect {
+    targetHabitId: string;
+    amount: number;
   }
 
   export interface Habit {
@@ -24,11 +30,13 @@ export namespace Habit {
     listOrder?: number;
     widgets?: Widgets;
     frequency?: 'daily' | 'weekly' | 'monthly';
+    effects?: Effect[];
   }
 
   export interface Data {
     habits: Habit[];
     schemaVersion?: number;
+    revision?: number;
   }
 
   export interface WidgetsAssignment {
@@ -49,7 +57,7 @@ export interface AppSettings {
 
 export interface InteractionControlsProps {
   habit: HabitEntity;
-  handleValueChange: (value: number, date: string) => void;
+  handleValueChange: (value: number, date: string) => void | Promise<void>;
   selectedDate: string;
 }
 
@@ -62,21 +70,6 @@ export interface HistoryGridProps {
   rowPadding?: number;
   cellsPerRow?: number;
   hideGrid?: boolean;
-}
-
-export interface CalendarProps {
-  habit: Habit.Habit;
-  onClose: () => void;
-  onValueChange: (newValue: number) => void;
-  onDateSelected: (date: string) => void;
-}
-
-export interface CalendarDayProps {
-  date: Date;
-  habit: Habit.Habit;
-  isSelected: boolean;
-  onValueChange: (newValue: number) => void;
-  onDateSelected: () => void;
 }
 
 export interface StorageStrategy {

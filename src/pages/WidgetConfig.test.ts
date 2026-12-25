@@ -1,59 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { computeDrop, HABITS_POOL_ID } from './WidgetConfig';
+import {
+    computeDrop,
+    getAssignedIds,
+    getWidgetSpaces,
+    HABITS_POOL_ID,
+    type WidgetSpace,
+} from '../utils/widgetDropLogic';
 import { HabitEntity } from '../utils/HabitEntity';
-import { CONSTANTS } from '../utils/Constants';
 import type { Habit } from '../utils/TypesAndProps';
-
-interface WidgetSpace {
-    id: string;
-    type: string;
-    order: number;
-    isOccupied: boolean;
-    habitId?: string;
-}
-
-const createEmptySpaces = (section: any): WidgetSpace[] =>
-    Array.from({ length: section.spaces }, (_, index) => ({
-        id: `${section.type}-${index + 1}`,
-        type: section.type,
-        order: index + 1,
-        isOccupied: false,
-    }));
-
-// Derivation logic from WidgetConfig.tsx
-function getWidgetSpaces(habits: HabitEntity[]) {
-    const spaces = CONSTANTS.WIDGET_SECTIONS.flatMap((section) => createEmptySpaces(section));
-
-    const habitAssignments: { [key: string]: string } = {};
-    habits.forEach((habit) => {
-        habit.widgetAssignment?.assignments?.forEach((assignment) => {
-            const spaceId = `${assignment.type}-${assignment.order}`;
-            habitAssignments[spaceId] = habit.id;
-        });
-    });
-
-    return spaces.map((space) => {
-        if (habitAssignments[space.id]) {
-            return {
-                ...space,
-                isOccupied: true,
-                habitId: habitAssignments[space.id],
-            };
-        }
-        return space;
-    });
-}
-
-function getAssignedIds(widgetSpaces: WidgetSpace[], activeTab: string) {
-    const s = new Set<string>();
-    widgetSpaces.forEach((sp) => {
-        if (sp.isOccupied && sp.habitId) {
-            if (activeTab === 'lock' && sp.type.startsWith('lock')) s.add(sp.habitId);
-            if (activeTab === 'home' && (sp.type.startsWith('small') || sp.type.startsWith('medium'))) s.add(sp.habitId);
-        }
-    });
-    return s;
-}
 
 describe('WidgetConfig derivations', () => {
     it('normalizes duplicate assignments when moving a habit', () => {

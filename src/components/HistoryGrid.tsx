@@ -26,15 +26,14 @@ const SquircleDefinition: React.FC<{
   );
 };
 
-const DaySquare: React.FC<{
+const DaySquare = React.memo<{
   day: { date: string; value: [number, number] };
-  index: number;
   squareSize: number;
   rowOpacity: number;
   type: Habit.Type;
   color: string;
   pathId: string;
-}> = ({ day, index, squareSize, rowOpacity, type, color, pathId }) => {
+}>(({ day, squareSize, rowOpacity, type, color, pathId }) => {
   const [quantity, goal] = day.value;
 
   const fill = useMemo(() =>
@@ -75,10 +74,7 @@ const DaySquare: React.FC<{
   }), [squareSize]);
 
   return (
-    <div
-      key={`${day.date}-${index}`}
-      style={containerStyle}
-    >
+    <div style={containerStyle}>
       <svg
         width="100%"
         height="100%"
@@ -98,7 +94,8 @@ const DaySquare: React.FC<{
       )}
     </div>
   );
-};
+});
+DaySquare.displayName = 'DaySquare';
 
 const GridRow = React.memo<{
   days: Array<{ date: string; value: [number, number] }>;
@@ -120,7 +117,6 @@ const GridRow = React.memo<{
         <DaySquare
           key={`${day.date}-${index}`}
           day={day}
-          index={index}
           squareSize={squareSize}
           rowOpacity={rowOpacity}
           type={type}
@@ -133,7 +129,7 @@ const GridRow = React.memo<{
 });
 GridRow.displayName = 'GridRow';
 
-export const HistoryGrid: React.FC<HistoryGridProps> = ({
+export const HistoryGrid: React.FC<HistoryGridProps> = React.memo(({
   data,
   color,
   type,
@@ -160,27 +156,40 @@ export const HistoryGrid: React.FC<HistoryGridProps> = ({
     gap: `${gap}px`,
   }), [gridWidth, gap]);
 
-  return (
-    <div className={`history-grid ${hideGrid ? 'hide-grid-elements' : ''}`} style={gridContainerStyle}>
-      <SquircleDefinition squareSize={squareSize} cornerRadius={cornerRadius} pathId={pathId} />
-      {[...Array(rowsCount)].map((_, rowIndex) => {
-        const rowStart = rowIndex * cellsPerRow;
-        const rowOpacity = CONSTANTS.UI.MAX_ROW_OPACITY -
-          (rowsCount - 1 - rowIndex) * CONSTANTS.UI.ROW_OPACITY_DECREMENT;
+  const rows = useMemo(() => {
+    if (hideGrid) return [];
+    return Array.from({ length: rowsCount }, (_, rowIndex) => {
+      const rowStart = rowIndex * cellsPerRow;
+      return {
+        rowIndex,
+        days: data.slice(rowStart, rowStart + cellsPerRow),
+        rowOpacity:
+          CONSTANTS.UI.MAX_ROW_OPACITY -
+          (rowsCount - 1 - rowIndex) * CONSTANTS.UI.ROW_OPACITY_DECREMENT,
+      };
+    });
+  }, [data, hideGrid, rowsCount, cellsPerRow]);
 
-        return (
-          <GridRow
-            key={rowIndex}
-            days={data.slice(rowStart, rowStart + cellsPerRow)}
-            gap={gap}
-            squareSize={squareSize}
-            rowOpacity={rowOpacity}
-            type={type}
-            color={color}
-            pathId={pathId}
-          />
-        );
-      })}
+  if (hideGrid) {
+    return null;
+  }
+
+  return (
+    <div className="history-grid" style={gridContainerStyle}>
+      <SquircleDefinition squareSize={squareSize} cornerRadius={cornerRadius} pathId={pathId} />
+      {rows.map(({ rowIndex, days, rowOpacity }) => (
+        <GridRow
+          key={rowIndex}
+          days={days}
+          gap={gap}
+          squareSize={squareSize}
+          rowOpacity={rowOpacity}
+          type={type}
+          color={color}
+          pathId={pathId}
+        />
+      ))}
     </div>
   );
-};
+});
+HistoryGrid.displayName = 'HistoryGrid';

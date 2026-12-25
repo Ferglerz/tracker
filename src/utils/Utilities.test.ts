@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HabitEntity } from './HabitEntity';
-import { calculateStreaks } from './Utilities';
+import { calculateStreaks, getPeriodProgress } from './Utilities';
+import { ICON_CATEGORIES } from './Constants';
+import { getIcon } from './iconUtils';
 import type { Habit } from './TypesAndProps';
 
 function weeklyHabit(history: Habit.Habit['history']): HabitEntity {
@@ -41,5 +43,31 @@ describe('calculateStreaks', () => {
       currentStreak: 1,
       longestStreak: 1,
     });
+  });
+});
+
+describe('getPeriodProgress', () => {
+  it('uses local calendar dates on week start boundaries (Monday)', () => {
+    // 2026-08-03 is a Monday; entries on prior Sunday 2026-08-02 must NOT bleed into this week.
+    const habit = weeklyHabit({
+      '2026-08-02': { quantity: 5, goal: 3 },
+      '2026-08-03': { quantity: 1, goal: 3 },
+    });
+
+    expect(getPeriodProgress(habit, '2026-08-03')).toEqual({
+      quantity: 1,
+      goal: 3,
+      isComplete: false,
+    });
+  });
+});
+
+describe('iconUtils', () => {
+  it('resolves every icon referenced in ICON_CATEGORIES', () => {
+    for (const category of ICON_CATEGORIES) {
+      for (const item of category.icons) {
+        expect(getIcon(item.icon), `Missing icon mapping for "${item.icon}"`).toBeDefined();
+      }
+    }
   });
 });

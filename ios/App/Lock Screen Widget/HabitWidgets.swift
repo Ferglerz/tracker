@@ -2,322 +2,224 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// MARK: - Helper Structures
-struct WidgetPosition {
-    let habit: Habit
-    let order: Int
-}
+// MARK: - Timeline Entry & Provider (iOS 17+ AppIntentConfiguration)
 
-// MARK: - Timeline Provider
-struct HabitTimelineProvider: TimelineProvider {
-    let widgetType: WidgetType
-
-    func placeholder(in context: Context) -> SimpleEntry {
-        let dummyHabits = [
-            Habit(id: "dummy1", name: "Drink Water", type: .quantity, unit: "oz", goal: 64, bgColor: "#3880f4", icon: "water", quantity: 32, history: [:], listOrder: 1, widgets: nil),
-            Habit(id: "dummy2", name: "Read", type: .checkbox, unit: nil, goal: 1, bgColor: "#ff9933", icon: "book", quantity: 1, history: [:], listOrder: 2, widgets: nil)
-        ]
-        return SimpleEntry(date: Date(), habits: dummyHabits, error: nil)
-    }
-
-    func getSnapshot(in context: Context, completion: @escaping (SimpleEntry) -> Void) {
-        do {
-            let habits = try IonicStorageManager.shared.loadHabits()
-            completion(SimpleEntry(date: Date(), habits: habits, error: nil))
-        } catch {
-            completion(SimpleEntry(date: Date(), habits: [], error: error))
-        }
-    }
-
-    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        do {
-            let habits = try IonicStorageManager.shared.loadHabits()
-            let entry = SimpleEntry(date: Date(), habits: habits, error: nil)
-
-            let calendar = Calendar.current
-            guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()),
-                  let nextMidnight = calendar.date(bySettingHour: 0, minute: 0, second: 0, of: tomorrow) else {
-                throw NSError(domain: "Timeline Error", code: -1, userInfo: nil)
-            }
-
-            let timeline = Timeline(entries: [entry], policy: .after(nextMidnight))
-            completion(timeline)
-        } catch {
-            let entry = SimpleEntry(date: Date(), habits: [], error: error)
-            let timeline = Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(60)))
-            completion(timeline)
-        }
-    }
-}
-
-struct SimpleEntry: TimelineEntry {
+struct HabitWidgetEntry: TimelineEntry {
     let date: Date
     let habits: [Habit]
-    let error: Error?
+    let selectedHabitIds: [String]
+    let errorMessage: String?
+}
+
+struct ConfigurableHabitTimelineProvider: AppIntentTimelineProvider {
+    typealias Entry = HabitWidgetEntry
+    typealias Intent = SelectHabitsIntent
+
+    private static var sampleHabits: [Habit] {
+        [
+            Habit(id: "sample-1", name: "Drink Water", type: .quantity, unit: "oz", goal: 64, bgColor: "#3880f4", icon: "water", quantity: 32, history: [:], listOrder: 1, widgets: nil),
+            Habit(id: "sample-2", name: "Read", type: .checkbox, unit: nil, goal: 1, bgColor: "#ff9933", icon: "book", quantity: 1, history: [:], listOrder: 2, widgets: nil)
+        ]
+    }
+
+    func placeholder(in context: Context) -> HabitWidgetEntry {
+        HabitWidgetEntry(date: Date(), habits: Self.sampleHabits, selectedHabitIds: [], errorMessage: nil)
+    }
+
+    func snapshot(for configuration: SelectHabitsIntent, in context: Context) async -> HabitWidgetEntry {
+        let selectedIds = configuration.habits?.map(\.id) ?? []
+        do {
+            let habits = try IonicStorageManager.shared.loadHabits()
+            return HabitWidgetEntry(
+                date: Date(),
+                habits: habits.isEmpty && context.isPreview ? Self.sampleHabits : habits,
+                selectedHabitIds: selectedIds,
+                errorMessage: nil
+            )
+        } catch {
+            return HabitWidgetEntry(
+                date: Date(),
+                habits: [],
+                selectedHabitIds: selectedIds,
+                errorMessage: "Unable to read habits"
+            )
+        }
+    }
+
+    func timeline(for configuration: SelectHabitsIntent, in context: Context) async -> Timeline<HabitWidgetEntry> {
+        let selectedIds = configuration.habits?.map(\.id) ?? []
+        let now = Date()
+
+        do {
+            let habits = try IonicStorageManager.shared.loadHabits()
+            let calendar = Calendar.current
+            let currentEntry = HabitWidgetEntry(
+                date: now,
+                habits: habits,
+                selectedHabitIds: selectedIds,
+                errorMessage: nil
+            )
+
+            // Emit a second entry at exact local midnight so SpringBoard flips
+            // daily/weekly/monthly counts immediately without waiting on background reload.
+            if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+               let nextMidnight = calendar.date(bySettingHour: 0, minute: 0, second: 0, of: tomorrow) {
+                let midnightEntry = HabitWidgetEntry(
+                    date: nextMidnight,
+                    habits: habits,
+                    selectedHabitIds: selectedIds,
+                    errorMessage: nil
+                )
+                return Timeline(entries: [currentEntry, midnightEntry], policy: .after(nextMidnight))
+            }
+
+            return Timeline(entries: [currentEntry], policy: .after(now.addingTimeInterval(3600)))
+        } catch {
+            let errorEntry = HabitWidgetEntry(
+                date: now,
+                habits: [],
+                selectedHabitIds: selectedIds,
+                errorMessage: "Unable to load habits"
+            )
+            return Timeline(entries: [errorEntry], policy: .after(now.addingTimeInterval(60)))
+        }
+    }
 }
 
 // MARK: - Views
 
-private func supportedFamilies(for type: WidgetType) -> [WidgetFamily] {
-    switch type {
-    case .lock1, .lock2:
-        return [.accessoryRectangular]
-    case .small1, .small2:
-        return [.systemSmall]
-    case .medium1, .medium2:
-        return [.systemMedium]
-    }
-}
+struct HabitWidgetView: View {
+    let entry: HabitWidgetEntry
+    @Environment(\.widgetFamily) private var family
 
-private func displayName(for type: WidgetType) -> String {
-    switch type {
-    case .lock1: return "Habits — Lock 1"
-    case .lock2: return "Habits — Lock 2"
-    case .small1: return "Habits — Small 1"
-    case .small2: return "Habits — Small 2"
-    case .medium1: return "Habits — Medium 1"
-    case .medium2: return "Habits — Medium 2"
+    private var displayedHabits: [Habit] {
+        resolveHabitsForWidget(
+            allHabits: entry.habits,
+            selectedIds: entry.selectedHabitIds,
+            family: family
+        )
     }
-}
 
-private func lockScreenHabits(_ habits: [Habit], type: WidgetType) -> [Habit?] {
-    var slots: [Habit?] = Array(repeating: nil, count: type.capacity)
-    for habit in habits {
-        guard let assignment = habit.widgets?.assignments.first(where: { $0.type == type.rawValue }) else {
-            continue
+    /// Single widget-level URL for families that do not support per-item Links.
+    private var widgetLevelURL: URL? {
+        if entry.errorMessage != nil || displayedHabits.isEmpty {
+            return URL(string: "tracker://widget-config")
         }
-        let index = assignment.order - 1
-        if index >= 0 && index < slots.count {
-            slots[index] = habit
+        if family == .systemSmall || family == .accessoryRectangular,
+           let first = displayedHabits.first {
+            return URL(string: "tracker://habit/\(first.id)")
         }
+        return nil
     }
-    return slots
-}
-
-struct LockWidgetSlotsView: View {
-    let habits: [Habit]
-    let type: WidgetType
-    let widgetFamily: WidgetFamily
-    let timelineDate: Date
 
     var body: some View {
-        let slots = lockScreenHabits(habits, type: type)
-        let isEmpty = slots.allSatisfy { $0 == nil }
-
-        if isEmpty {
-            Text("Tap to assign")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .widgetURL(URL(string: "tracker://widget-config"))
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(slots.enumerated()), id: \.offset) { _, habit in
-                    if let habit {
-                        HabitRow(habit: habit, widgetFamily: widgetFamily, timelineDate: timelineDate)
-                            .widgetURL(URL(string: "tracker://habit/\(habit.id)"))
-                    } else {
-                        Text("Empty slot")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .widgetURL(URL(string: "tracker://widget-config"))
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        }
-    }
-}
-
-struct TypedWidgetView: View {
-    var entry: SimpleEntry
-    let widgetType: WidgetType
-    @Environment(\.widgetFamily) var family
-
-    var body: some View {
-        switch widgetType {
-        case .lock1, .lock2:
-            LockWidgetSlotsView(
-                habits: entry.habits,
-                type: widgetType,
-                widgetFamily: family,
-                timelineDate: entry.date
-            )
-
-        case .small1, .small2, .medium1, .medium2:
-            let positions = organizeHabitsForWidget(entry.habits, type: widgetType)
-            if positions.isEmpty || positions.allSatisfy({ $0 == nil }) {
-                VStack(spacing: 8) {
-                    Image(systemName: "plus.square.dashed")
-                        .font(.system(size: 24))
-                        .foregroundColor(.secondary)
-                    Text("Tap to assign habits")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+        Group {
+            if let errorMessage = entry.errorMessage {
+                VStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: family == .accessoryRectangular ? 14 : 20))
+                        .foregroundStyle(.secondary)
+                    Text(errorMessage)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .widgetURL(URL(string: "tracker://widget-config"))
+                .padding(8)
+            } else if displayedHabits.isEmpty {
+                VStack(spacing: 6) {
+                    if family != .accessoryRectangular {
+                        Image(systemName: "plus.square.dashed")
+                            .font(.system(size: 22))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(family == .accessoryRectangular ? "Open Tracker to add habits" : "Add habits or long-press → Edit Widget")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(8)
+            } else if family == .accessoryRectangular {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(displayedHabits) { habit in
+                        HabitRow(
+                            habit: habit,
+                            widgetFamily: family,
+                            timelineDate: entry.date,
+                            enableRowLink: false
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 WidgetGridLayout(
-                    habits: positions,
-                    type: widgetType,
+                    habits: displayedHabits,
                     widgetFamily: family,
                     timelineDate: entry.date
                 )
             }
         }
+        .widgetURL(widgetLevelURL)
+        .containerBackground(.fill.tertiary, for: .widget)
     }
 }
 
-struct HabitWidgetLock1: Widget {
-    let kind: String = "HabitWidgetLock1"
-    let widgetType: WidgetType = .lock1
+// MARK: - Widget Declarations
+
+struct HabitLockWidget: Widget {
+    let kind: String = "HabitLockWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: HabitTimelineProvider(widgetType: widgetType)) { entry in
-            if #available(iOS 17.0, *) {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .containerBackground(.fill.tertiary, for: .widget)
-            } else {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .padding()
-                    .background()
-            }
+        AppIntentConfiguration(
+            kind: kind,
+            intent: SelectHabitsIntent.self,
+            provider: ConfigurableHabitTimelineProvider()
+        ) { entry in
+            HabitWidgetView(entry: entry)
         }
-        .configurationDisplayName(displayName(for: widgetType))
-        .description("Track your daily habits")
-        .supportedFamilies(supportedFamilies(for: widgetType))
+        .configurationDisplayName("Habits — Lock Screen")
+        .description("Track up to 2 habits right from your Lock Screen. Long-press to edit.")
+        .supportedFamilies([.accessoryRectangular])
         .contentMarginsDisabled()
     }
 }
 
-struct HabitWidgetLock2: Widget {
-    let kind: String = "HabitWidgetLock2"
-    let widgetType: WidgetType = .lock2
+struct HabitHomeWidget: Widget {
+    let kind: String = "HabitHomeWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: HabitTimelineProvider(widgetType: widgetType)) { entry in
-            if #available(iOS 17.0, *) {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .containerBackground(.fill.tertiary, for: .widget)
-            } else {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .padding()
-                    .background()
-            }
+        AppIntentConfiguration(
+            kind: kind,
+            intent: SelectHabitsIntent.self,
+            provider: ConfigurableHabitTimelineProvider()
+        ) { entry in
+            HabitWidgetView(entry: entry)
         }
-        .configurationDisplayName(displayName(for: widgetType))
-        .description("Track your daily habits")
-        .supportedFamilies(supportedFamilies(for: widgetType))
-        .contentMarginsDisabled()
-    }
-}
-
-struct HabitWidgetSmall1: Widget {
-    let kind: String = "HabitWidgetSmall1"
-    let widgetType: WidgetType = .small1
-
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: HabitTimelineProvider(widgetType: widgetType)) { entry in
-            if #available(iOS 17.0, *) {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .containerBackground(.fill.tertiary, for: .widget)
-            } else {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .padding()
-                    .background()
-            }
-        }
-        .configurationDisplayName(displayName(for: widgetType))
-        .description("Track your daily habits")
-        .supportedFamilies(supportedFamilies(for: widgetType))
-        .contentMarginsDisabled()
-    }
-}
-
-struct HabitWidgetSmall2: Widget {
-    let kind: String = "HabitWidgetSmall2"
-    let widgetType: WidgetType = .small2
-
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: HabitTimelineProvider(widgetType: widgetType)) { entry in
-            if #available(iOS 17.0, *) {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .containerBackground(.fill.tertiary, for: .widget)
-            } else {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .padding()
-                    .background()
-            }
-        }
-        .configurationDisplayName(displayName(for: widgetType))
-        .description("Track your daily habits")
-        .supportedFamilies(supportedFamilies(for: widgetType))
-        .contentMarginsDisabled()
-    }
-}
-
-struct HabitWidgetMedium1: Widget {
-    let kind: String = "HabitWidgetMedium1"
-    let widgetType: WidgetType = .medium1
-
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: HabitTimelineProvider(widgetType: widgetType)) { entry in
-            if #available(iOS 17.0, *) {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .containerBackground(.fill.tertiary, for: .widget)
-            } else {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .padding()
-                    .background()
-            }
-        }
-        .configurationDisplayName(displayName(for: widgetType))
-        .description("Track your daily habits")
-        .supportedFamilies(supportedFamilies(for: widgetType))
-        .contentMarginsDisabled()
-    }
-}
-
-struct HabitWidgetMedium2: Widget {
-    let kind: String = "HabitWidgetMedium2"
-    let widgetType: WidgetType = .medium2
-
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: HabitTimelineProvider(widgetType: widgetType)) { entry in
-            if #available(iOS 17.0, *) {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .containerBackground(.fill.tertiary, for: .widget)
-            } else {
-                TypedWidgetView(entry: entry, widgetType: widgetType)
-                    .padding()
-                    .background()
-            }
-        }
-        .configurationDisplayName(displayName(for: widgetType))
-        .description("Track your daily habits")
-        .supportedFamilies(supportedFamilies(for: widgetType))
+        .configurationDisplayName("Habits")
+        .description("Track your daily, weekly, and monthly habits. Long-press and choose Edit Widget to pick habits.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
 }
 
 // MARK: - Previews
+
 #Preview(as: .systemMedium) {
-    HabitWidgetMedium1()
+    HabitHomeWidget()
 } timeline: {
-    let dummyHabits = [
-        Habit(id: "dummy1", name: "Drink Water", type: .quantity, unit: "oz", goal: 64, bgColor: "#3880f4", icon: "water", quantity: 32, history: [:], listOrder: 1, widgets: WidgetsData(assignments: [WidgetAssignment(type: "medium1", order: 1)])),
-        Habit(id: "dummy2", name: "Read", type: .checkbox, unit: nil, goal: 1, bgColor: "#ff9933", icon: "book", quantity: 1, history: [:], listOrder: 2, widgets: WidgetsData(assignments: [WidgetAssignment(type: "medium1", order: 2)]))
+    let sampleHabits = [
+        Habit(id: "dummy1", name: "Drink Water", type: .quantity, unit: "oz", goal: 64, bgColor: "#3880f4", icon: "water", quantity: 32, history: [:], listOrder: 1, widgets: nil),
+        Habit(id: "dummy2", name: "Read", type: .checkbox, unit: nil, goal: 1, bgColor: "#ff9933", icon: "book", quantity: 1, history: [:], listOrder: 2, widgets: nil)
     ]
-    SimpleEntry(date: .now, habits: dummyHabits, error: nil)
+    HabitWidgetEntry(date: .now, habits: sampleHabits, selectedHabitIds: [], errorMessage: nil)
 }
 
 #Preview(as: .accessoryRectangular) {
-    HabitWidgetLock1()
+    HabitLockWidget()
 } timeline: {
-    let dummyHabits = [
-        Habit(id: "dummy1", name: "Drink Water", type: .quantity, unit: "oz", goal: 64, bgColor: "#3880f4", icon: "water", quantity: 32, history: [:], listOrder: 1, widgets: WidgetsData(assignments: [WidgetAssignment(type: "lock1", order: 1)])),
+    let sampleHabits = [
+        Habit(id: "dummy1", name: "Drink Water", type: .quantity, unit: "oz", goal: 64, bgColor: "#3880f4", icon: "water", quantity: 32, history: [:], listOrder: 1, widgets: nil)
     ]
-    SimpleEntry(date: .now, habits: dummyHabits, error: nil)
+    HabitWidgetEntry(date: .now, habits: sampleHabits, selectedHabitIds: [], errorMessage: nil)
 }

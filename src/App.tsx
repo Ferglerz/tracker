@@ -97,6 +97,15 @@ const AppContent: React.FC = () => {
     stateListener = CapacitorApp.addListener('appStateChange', handleAppStateChange);
     urlListener = CapacitorApp.addListener('appUrlOpen', handleUrlOpen);
 
+    // Handle cold-start deep links (e.g., tapping a widget when the app was terminated).
+    void CapacitorApp.getLaunchUrl()
+      .then(launch => {
+        if (mounted && launch?.url) {
+          handleUrlOpen({ url: launch.url });
+        }
+      })
+      .catch(() => undefined);
+
     // Clean up to prevent state updates after unmount
     return () => {
       mounted = false;

@@ -1,5 +1,5 @@
-//Utilities.tsx
-import { useState, useCallback } from 'react';
+//Utilities.ts
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, eachDayOfInterval } from 'date-fns';
 import { HabitEntity } from '@utils/HabitEntity';
 import { Habit } from '@utils/TypesAndProps';
@@ -83,11 +83,27 @@ export const getContrastText = (hexColor: string): string => {
 
 export const useAnimatedPress = () => {
   const [isPressed, setIsPressed] = useState(false);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+    };
+  }, []);
 
   const handlePress = useCallback((callback?: () => void) => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+    }
     setIsPressed(true);
     if (callback) callback();
-    setTimeout(() => setIsPressed(false), 200);
+    timeoutRef.current = setTimeout(() => {
+      timeoutRef.current = null;
+      setIsPressed(false);
+    }, 200);
   }, []);
 
   return { isPressed, handlePress };
@@ -112,21 +128,32 @@ export const formatDateString = (date: Date): string => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
+export const parseLocalDate = (dateStr: string): Date => {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return new Date(year, month - 1, day, 12, 0, 0, 0);
+};
+
 export const getTodayString = (): string => {
   return formatDateString(new Date());
 };
 
 export const getHistoryRange = (
   habit: HabitEntity,
-  days: number
+  days: number,
+  referenceDate: Date = new Date(),
 ): HistoryRangeItem[] => {
-  const today = new Date();
-  const startDate = new Date(today);
-  startDate.setDate(today.getDate() - (days - 1));
+  const startDate = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() - (days - 1),
+  );
 
   return Array.from({ length: days }, (_, index) => {
-    const currentDate = new Date(startDate);
-    currentDate.setDate(startDate.getDate() + index);
+    const currentDate = new Date(
+      startDate.getFullYear(),
+      startDate.getMonth(),
+      startDate.getDate() + index,
+    );
     const dateString = formatDateString(currentDate);
     const historyValue = habit.history[dateString];
 
@@ -158,20 +185,9 @@ export const getHabitStatus = (
 };
 
 export const getPeriodProgress = (habit: HabitEntity, dateStr: string = getTodayString()) => {
-  const date = new Date(dateStr);
-  // Ensure we process it as local date time correctly to avoid timezone shifts
-  date.setHours(12, 0, 0, 0);
   const frequency = habit.frequency || 'daily';
-  let startDate: Date;
-  let endDate: Date;
 
-  if (frequency === 'weekly') {
-    startDate = startOfWeek(date, { weekStartsOn: 1 });
-    endDate = endOfWeek(date, { weekStartsOn: 1 });
-  } else if (frequency === 'monthly') {
-    startDate = startOfMonth(date);
-    endDate = endOfMonth(date);
-  } else {
+  if (frequency === 'daily') {
     const entry = habit.history[dateStr] || { quantity: 0, goal: habit.goal };
     return {
       quantity: entry.quantity,
@@ -179,6 +195,15 @@ export const getPeriodProgress = (habit: HabitEntity, dateStr: string = getToday
       isComplete: getHabitStatus(entry, habit) === 'complete'
     };
   }
+
+  // Parse as local calendar date to avoid UTC midnight shifting backward by a day.
+  const date = parseLocalDate(dateStr);
+  const startDate = frequency === 'weekly'
+    ? startOfWeek(date, { weekStartsOn: 1 })
+    : startOfMonth(date);
+  const endDate = frequency === 'weekly'
+    ? endOfWeek(date, { weekStartsOn: 1 })
+    : endOfMonth(date);
 
   const days = eachDayOfInterval({ start: startDate, end: endDate });
   let totalQuantity = 0;
@@ -189,7 +214,9 @@ export const getPeriodProgress = (habit: HabitEntity, dateStr: string = getToday
   });
 
   const goal = habit.goal;
-  const isComplete = totalQuantity >= goal;
+  const isComplete = habit.type === 'checkbox'
+    ? totalQuantity > 0
+    : (goal > 0 ? totalQuantity >= goal : totalQuantity > 0);
 
   return {
     quantity: totalQuantity,
@@ -243,10 +270,6 @@ export const calculateStreaks = (
     if (frequency === 'monthly') moved.setMonth(moved.getMonth() + amount, 1);
     else moved.setDate(moved.getDate() + amount * (frequency === 'weekly' ? 7 : 1));
     return periodStart(moved);
-  };
-  const parseLocalDate = (date: string): Date => {
-    const [year, month, day] = date.split('-').map(Number);
-    return new Date(year, month - 1, day);
   };
   const isPeriodComplete = (start: Date): boolean => {
     if (frequency === 'daily') {

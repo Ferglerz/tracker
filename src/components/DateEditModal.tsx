@@ -90,9 +90,12 @@ const DateEditModal: React.FC<Props> = ({
           <IonInput
             type="number"
             value={value}
-            onIonInput={e => setValue(Number(e.detail.value))}
+            onIonInput={e => {
+              const parsed = Number(e.detail.value);
+              if (Number.isFinite(parsed) && parsed >= 0) setValue(parsed);
+            }}
             min="0"
-            step="1"
+            step="any"
           />
         </IonItem>
         <IonItem>
@@ -100,9 +103,12 @@ const DateEditModal: React.FC<Props> = ({
           <IonInput
             type="number"
             value={goal}
-            onIonInput={e => setGoal(Number(e.detail.value))}
+            onIonInput={e => {
+              const parsed = Number(e.detail.value);
+              if (Number.isFinite(parsed) && parsed >= 0) setGoal(parsed);
+            }}
             min="0"
-            step="1"
+            step="any"
           />
         </IonItem>
       </div>

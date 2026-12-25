@@ -1,6 +1,6 @@
 // NativeStorageStrategy.ts
-import { StorageStrategy } from "@utils/TypesAndProps";
-import { WidgetsBridgePlugin } from "capacitor-widgetsbridge-plugin";
+import { StorageStrategy } from '@utils/TypesAndProps';
+import { WidgetSync } from '@utils/WidgetSyncBridge';
 
 export class NativeStorageStrategy implements StorageStrategy {
   private group: string;
@@ -11,10 +11,10 @@ export class NativeStorageStrategy implements StorageStrategy {
 
   async save(key: string, value: unknown): Promise<void> {
     try {
-      await WidgetsBridgePlugin.setItem({
+      await WidgetSync.setItem({
         key,
         value: JSON.stringify(value),
-        group: this.group
+        group: this.group,
       });
     } catch (error) {
       console.error('Failed to save to native storage:', error);
@@ -22,28 +22,31 @@ export class NativeStorageStrategy implements StorageStrategy {
     }
   }
 
-  async load(key: string): Promise<any | null> {
+  async load(key: string): Promise<unknown | null> {
     try {
-      const result = await WidgetsBridgePlugin.getItem({
+      const result = await WidgetSync.getItem({
         key,
-        group: this.group
+        group: this.group,
       });
 
-      if (result && result.results) {
+      if (result && typeof result.results === 'string' && result.results.length > 0) {
         return JSON.parse(result.results);
-      } else {
+      }
+      return null;
+    } catch (error) {
+      // Defensive fallback if an older native bridge rejects on missing keys.
+      if (error instanceof Error && /could not get item/i.test(error.message)) {
         return null;
       }
-    } catch (error) {
-      console.error(`Native storage load error:`, error);
+      console.error('Native storage load error:', error);
       throw error;
     }
   }
 
   async clear(key: string): Promise<void> {
-    await WidgetsBridgePlugin.removeItem({
+    await WidgetSync.removeItem({
       key,
-      group: this.group
+      group: this.group,
     });
   }
 }

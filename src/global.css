@@ -50,8 +50,8 @@
 
 
 .calendar-month-grid {
-  grid-template-rows: (6, 2fr) !important;
-  }
+  grid-template-rows: repeat(6, 2fr) !important;
+}
 
 .calendar-custom::part(calendar-day) {
   color: var(--ion-text-color);
@@ -154,8 +154,9 @@ ion-item.habit::part(native) {
 
 .habit-header {
   display: flex;
-  height: 50px;
-  align-items:center;
+  min-height: 50px;
+  padding: 4px 0;
+  align-items: center;
   justify-content: space-between;
 }
 
@@ -211,38 +212,17 @@ ion-item.habit::part(native) {
 
 @keyframes triple-fire {
   0% { transform: translate(0, 0) skew(0deg); color: inherit; }
-  15% { transform: translate(1px, -1px) skew(3deg); color: orange; }
-  40% { transform: translate(1px, -1px) skew(3deg); color: rgb(255, 79, 30); }
-  60% { transform: translate(1px, -1px) skew(3deg); color: rgb(236, 98, 73); }
-  100% { transform: translate(0, 0) skew(0deg); color: inherit; }
-  3.33% { transform: translate(1px, -1px) skew(2deg); }
-  6.66% { transform: translate(-1px, 1px) skew(-1deg); }
   10% { transform: translate(1px, -1px) skew(3deg); }
-  13.33% { transform: translate(-1px, 1px) skew(-2deg); }
-  16.66% { transform: translate(1px, -1px) skew(1deg); }
+  15% { transform: translate(1px, -1px) skew(3deg); color: orange; }
   20% { transform: translate(-1px, -1px) skew(-3deg); }
-  23.33% { transform: translate(1px, 1px) skew(2deg); }
-  26.66% { transform: translate(-1px, -1px) skew(-1deg); }
   30% { transform: translate(1px, -1px) skew(3deg); }
-  33.33% { transform: translate(-1px, 1px) skew(-2deg); }
-  36.66% { transform: translate(1px, -1px) skew(1deg); }
-  40% { transform: translate(-1px, -1px) skew(-3deg); }
-  43.33% { transform: translate(1px, 1px) skew(2deg); }
-  46.66% { transform: translate(-1px, -1px) skew(-1deg); }
-  53.33% { transform: translate(-1px, 1px) skew(-2deg); }
-  56.66% { transform: translate(1px, -1px) skew(1deg); }
-  60% { transform: translate(-1px, -1px) skew(-3deg); }
-  63.33% { transform: translate(1px, 1px) skew(2deg); }
-  66.66% { transform: translate(-1px, -1px) skew(-1deg); }
+  40% { transform: translate(-1px, -1px) skew(-3deg); color: rgb(255, 79, 30); }
+  50% { transform: translate(1px, 1px) skew(2deg); }
+  60% { transform: translate(-1px, -1px) skew(-3deg); color: rgb(236, 98, 73); }
   70% { transform: translate(1px, -1px) skew(3deg); }
-  73.33% { transform: translate(-1px, 1px) skew(-2deg); }
-  76.66% { transform: translate(1px, -1px) skew(1deg); }
   80% { transform: translate(-1px, -1px) skew(-3deg); }
-  83.33% { transform: translate(1px, 1px) skew(2deg); }
-  86.66% { transform: translate(-1px, -1px) skew(-1deg); }
   90% { transform: translate(1px, -1px) skew(3deg); }
-  93.33% { transform: translate(-1px, 1px) skew(-2deg); }
-  96.66% { transform: translate(1px, -1px) skew(1deg); }
+  100% { transform: translate(0, 0) skew(0deg); color: inherit; }
 }
 .habit-details {
   height: inherit;

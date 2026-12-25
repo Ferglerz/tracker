@@ -1,115 +1,109 @@
 import SwiftUI
 import WidgetKit
 
-struct NoDoubleClickButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.7 : 1.0)
-            .allowsHitTesting(!configuration.isPressed)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onEnded({ _ in })
-            )
-            .simultaneousGesture(
-                TapGesture()
-                    .onEnded({ _ in })
-            )
-    }
-}
-
 struct HabitRow: View {
     let habit: Habit
     let widgetFamily: WidgetFamily
     /// Timeline entry date; history keys use the device's local calendar day.
     let timelineDate: Date
+    /// When true (Medium/Large widgets), wraps only the label in a deep Link while keeping buttons interactive.
+    var enableRowLink: Bool = false
+
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var habitColor: Color {
         Color(hex: habit.bgColor) ?? .blue
     }
 
-    private var todayValue: Int {
-        let todayString = IonicStorageManager.appHistoryDateKey(for: timelineDate)
-        return habit.history[todayString]?.quantity ?? 0
+    private var periodValue: Double {
+        IonicStorageManager.periodQuantity(for: habit, on: timelineDate)
     }
 
-    private var todayDisplay: String {
-        if habit.type == .quantity {
-            return "\(todayValue)"
+    private var formattedValue: String {
+        guard habit.type == .quantity else { return "" }
+        if periodValue.truncatingRemainder(dividingBy: 1) == 0 {
+            return "\(Int(periodValue))"
         }
-        return ""
+        return String(format: "%g", periodValue)
     }
 
-    private var todayWidth: CGFloat {
-        switch todayDisplay.count {
-        case 4:
-            return 35
-        case 3:
-            return 29
-        case 2:
-            return 22
-        case 1:
-            return 17
-        default:
-            return 28
+    private var valueWidth: CGFloat {
+        switch formattedValue.count {
+        case 4...: return 35
+        case 3: return 29
+        case 2: return 22
+        case 1: return 17
+        default: return 24
+        }
+    }
+
+    private var controlIconSize: CGFloat {
+        renderingMode == .vibrant ? 22 : 20
+    }
+
+    private var labelView: some View {
+        Text(habit.name)
+            .font(.system(size: habit.type == .quantity ? 14 : 15))
+            .fontWeight(renderingMode == .vibrant ? .bold : .medium)
+            .lineLimit(widgetFamily == .accessoryRectangular ? 1 : 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var habitLabel: some View {
+        if enableRowLink, let url = URL(string: "tracker://habit/\(habit.id)") {
+            Link(destination: url) {
+                labelView
+            }
+        } else {
+            labelView
         }
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            if habit.type == .quantity {
-                // Name and quantity for quantity type
-                HStack(spacing: 1) {
-                    Text(habit.name)
-                        .font(.system(size: 14))
-                        .fontWeight(renderingMode == .vibrant ? .bold : .medium)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxWidth: .infinity)
+        HStack(spacing: 8) {
+            habitLabel
 
-                // Compact controls
-                HStack(spacing: 0) {
+            if habit.type == .quantity {
+                HStack(spacing: 2) {
                     Button(intent: UpdateQuantityIntent(habitId: habit.id, increment: false)) {
                         Image(systemName: "minus.square.fill")
-                            .font(.system(size: renderingMode == .vibrant ? 24 : 20)) // Larger buttons in vibrant mode
+                            .font(.system(size: controlIconSize))
                             .foregroundColor(habitColor)
+                            .widgetAccentable()
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(NoDoubleClickButtonStyle())
+                    .buttonStyle(.plain)
 
-                    Text(todayDisplay)
-                        .font(.system(size: 15))
+                    Text(formattedValue)
+                        .font(.system(size: 14))
                         .fontWeight(renderingMode == .vibrant ? .heavy : .medium)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .allowsTightening(true)
-                        .kerning(todayDisplay.count == 4 ? -1 : 0)
-                        .frame(minWidth: todayWidth, alignment: .center)
+                        .kerning(formattedValue.count >= 4 ? -1 : 0)
+                        .frame(minWidth: valueWidth, alignment: .center)
 
-                    Button(intent: UpdateQuantityIntent(habitId: habit.id)) {
+                    Button(intent: UpdateQuantityIntent(habitId: habit.id, increment: true)) {
                         Image(systemName: "plus.square.fill")
-                            .font(.system(size: renderingMode == .vibrant ? 24 : 20)) // Larger buttons in vibrant mode
+                            .font(.system(size: controlIconSize))
                             .foregroundColor(habitColor)
+                            .widgetAccentable()
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(NoDoubleClickButtonStyle())
+                    .buttonStyle(.plain)
                 }
             } else {
-                Text(habit.name)
-                    .font(.system(size: 15))
-                    .fontWeight(renderingMode == .vibrant ? .bold : .medium) // Bold text in vibrant mode
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
                 Button(intent: ToggleHabitIntent(habitId: habit.id)) {
-                    Image(systemName: todayValue > 0 ? "checkmark.square.fill" : "square")
-                        .font(.system(size: renderingMode == .vibrant ? 24 : 20)) // Larger checkbox in vibrant mode
+                    Image(systemName: periodValue > 0 ? "checkmark.square.fill" : "square")
+                        .font(.system(size: controlIconSize))
                         .foregroundColor(habitColor)
+                        .widgetAccentable()
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(NoDoubleClickButtonStyle())
+                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 0)
-        .padding(.vertical, 0)
     }
 }

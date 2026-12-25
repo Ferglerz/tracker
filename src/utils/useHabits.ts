@@ -1,64 +1,50 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { HabitEntity } from '@utils/HabitEntity';
 import { Habit } from '@utils/TypesAndProps';
-import { isNewDay } from '@utils/Utilities';
-import type { Subscription } from 'rxjs';
+import { useCurrentDate } from '@utils/useCurrentDate';
 
 interface UseHabitsResult {
   habits: HabitEntity[];
   refreshHabits: () => Promise<void>;
 }
 
+let hasPerformedInitialLoad = false;
+
 export function useHabits(): UseHabitsResult {
   const [habits, setHabits] = useState<HabitEntity[]>([]);
-  const initialLoadComplete = useRef(false);
-  const subscriptionRef = useRef<Subscription | null>(null);
-  const lastCheckRef = useRef(new Date());
+  const currentDate = useCurrentDate();
+  const previousDateRef = useRef(currentDate);
 
   const refreshHabits = useCallback(async () => {
     try {
       await HabitEntity.loadAll();
-      lastCheckRef.current = new Date();
     } catch (error) {
       console.error('Failed to refresh habits:', error);
     }
   }, []);
 
-  // Add midnight check interval
+  // Refresh once when the local calendar date rolls past midnight.
   useEffect(() => {
-    const checkNewDay = () => {
-      const now = new Date();
-      if (isNewDay(lastCheckRef.current, now)) {
-        refreshHabits();
-      }
-    };
-
-    // Check every minute
-    const interval = setInterval(checkNewDay, 60000);
-
-    return () => clearInterval(interval);
-  }, [refreshHabits]);
-
-  useEffect(() => {
-    if (!subscriptionRef.current) {
-      subscriptionRef.current = HabitEntity.getHabits$().subscribe(
-        (newHabits: Habit.Habit[]) => {
-          const newEntities = newHabits.map(habit => new HabitEntity(habit));
-          setHabits(newEntities);
-        }
-      );
+    if (previousDateRef.current !== currentDate) {
+      previousDateRef.current = currentDate;
+      void refreshHabits();
     }
+  }, [currentDate, refreshHabits]);
 
-    if (!initialLoadComplete.current) {
-      initialLoadComplete.current = true;
-      refreshHabits();
+  useEffect(() => {
+    const subscription = HabitEntity.getHabits$().subscribe(
+      (newHabits: Habit.Habit[]) => {
+        setHabits(newHabits.map(habit => new HabitEntity(habit)));
+      },
+    );
+
+    if (!hasPerformedInitialLoad) {
+      hasPerformedInitialLoad = true;
+      void refreshHabits();
     }
 
     return () => {
-      if (subscriptionRef.current) {
-        subscriptionRef.current.unsubscribe();
-        subscriptionRef.current = null;
-      }
+      subscription.unsubscribe();
     };
   }, [refreshHabits]);
 

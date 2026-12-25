@@ -9,12 +9,12 @@ import {
   useIonToast,
 } from '@ionic/react';
 import { HabitEntity } from '@utils/HabitEntity';
+import { AppliedHabitEffect, formatQuantity } from '@utils/HabitEffects';
 import HabitForm from '@components/HabitForm';
 import HabitList from '@components/HabitList';
 import { TopToolbar } from '@components/TopToolbar';
 import { useHabits } from '@utils/useHabits';
 import { HabitCSVService } from '@utils/ImportCSV';
-import { Habit } from '@utils/TypesAndProps';
 
 const EmptyState: React.FC = () => (
   <div className="ion-padding ion-text-center" style={{ marginTop: '2rem' }}>
@@ -23,8 +23,8 @@ const EmptyState: React.FC = () => (
 );
 
 const Home: React.FC = () => {
-  const { habits, refreshHabits } = useHabits();
-  const [present] = useIonToast();
+  const { habits } = useHabits();
+  const [present, dismiss] = useIonToast();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<HabitEntity | undefined>();
   const [habitToDelete, setHabitToDelete] = useState<HabitEntity | null>(null);
@@ -88,6 +88,22 @@ const Home: React.FC = () => {
     setEditingHabit(isOpen ? habit : undefined);
   }, []);
 
+  const handleEditHabit = useCallback((habit: HabitEntity) => {
+    handleHabitForm(true, habit);
+  }, [handleHabitForm]);
+
+  const handleRequestDelete = useCallback((habit: HabitEntity) => {
+    setHabitToDelete(habit);
+  }, []);
+
+  const handleNewHabit = useCallback(() => {
+    handleHabitForm(true);
+  }, [handleHabitForm]);
+
+  const handleCloseForm = useCallback(() => {
+    handleHabitForm(false);
+  }, [handleHabitForm]);
+
   const handleDeleteHabit = useCallback(async () => {
     if (!habitToDelete) return;
 
@@ -132,7 +148,6 @@ const Home: React.FC = () => {
     try {
       const parsedData = await HabitCSVService.parseCSVFile(file);
       await HabitEntity.mergeImportedData(parsedData);
-      refreshHabits();
       present({
         message: 'Import completed successfully',
         duration: 2000,
@@ -147,24 +162,47 @@ const Home: React.FC = () => {
       });
       throw error;
     }
-  }, [refreshHabits, present]);
+  }, [present]);
 
   const handleToggleCalendar = useCallback((habitId: string) => {
     setOpenCalendarId(current => current === habitId ? null : habitId);
   }, []);
 
+  const handleEffectsApplied = useCallback((affected: AppliedHabitEffect[]) => {
+    if (affected.length === 0) return;
+    const summary = affected
+      .map(item => {
+        if (item.type === 'checkbox') {
+          return `${item.habitName} (${item.newQuantity > 0 ? 'checked' : 'unchecked'})`;
+        }
+        const sign = item.delta >= 0 ? '+' : '-';
+        const unit = item.unit ? ` ${item.unit}` : '';
+        return `${item.habitName} (${sign}${formatQuantity(Math.abs(item.delta))}${unit})`;
+      })
+      .join(', ');
+
+    void dismiss().catch(() => undefined).finally(() => {
+      present({
+        message: `Updated ${summary}`,
+        duration: 1800,
+        position: 'bottom',
+      });
+    });
+  }, [dismiss, present]);
+
   const handleReorder = useCallback(async (event: CustomEvent) => {
     const { from, to } = event.detail;
-    const reorderedHabits = [...habits];
-    const [movedItem] = reorderedHabits.splice(from, 1);
-    reorderedHabits.splice(to, 0, movedItem);
+    const sortedHabits = [...habits].sort((a, b) => (a.listOrder || 0) - (b.listOrder || 0));
+    const [movedItem] = sortedHabits.splice(from, 1);
+    sortedHabits.splice(to, 0, movedItem);
 
-    const updatedHabits = reorderedHabits.map((habit, index) =>
-      new HabitEntity({ ...habit as Habit.Habit, listOrder: index + 1 })
-    );
+    const updatedOrders = sortedHabits.map((habit, index) => ({
+      id: habit.id,
+      listOrder: index + 1,
+    }));
 
     try {
-      await HabitEntity.updateListOrder(updatedHabits);
+      await HabitEntity.updateListOrder(updatedOrders);
       event.detail.complete();
     } catch {
       present({
@@ -184,7 +222,7 @@ const Home: React.FC = () => {
           onExport={handleExport}
           onImport={handleImport}
           hasHabits={habits.length > 0}
-          onNewHabit={() => handleHabitForm(true)}
+          onNewHabit={handleNewHabit}
         />
       </IonHeader>
       <IonContent>
@@ -193,11 +231,12 @@ const Home: React.FC = () => {
         ) : (
           <HabitList
             habits={habits}
-            onEdit={(habit) => handleHabitForm(true, habit)}
-            onDelete={(habit) => setHabitToDelete(habit)}
+            onEdit={handleEditHabit}
+            onDelete={handleRequestDelete}
             openCalendarId={openCalendarId}
             onToggleCalendar={handleToggleCalendar}
             onReorder={handleReorder}
+            onEffectsApplied={handleEffectsApplied}
           />
         )}
 
@@ -205,8 +244,8 @@ const Home: React.FC = () => {
           isOpen={isMenuOpen}
           title={editingHabit ? "Edit Habit" : "New Habit"}
           editedHabit={editingHabit}
-          onClose={() => handleHabitForm(false)}
-          onSave={refreshHabits}
+          allHabits={habits}
+          onClose={handleCloseForm}
         />
 
         <IonAlert

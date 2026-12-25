@@ -24,12 +24,15 @@ import { HabitTypeSelection } from '@components/HabitTypeSelection';
 import { QuantityInputs } from '@components/QuantityInputs';
 import { IconSelect } from '@components/IconSelect';
 import { IconSelectButton } from '@components/IconSelectButton';
+import { HabitEffectsEditor } from '@components/HabitEffectsEditor';
 import { CONSTANTS } from '@utils/Constants';
+import { sanitizeEffects } from '@utils/HabitEffects';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   editedHabit?: HabitEntity;
+  allHabits?: HabitEntity[];
   title: string;
   onSave?: () => void;
 }
@@ -38,6 +41,7 @@ const HabitForm: React.FC<Props> = ({
   isOpen,
   onClose,
   editedHabit,
+  allHabits = [],
   title,
   onSave,
 }) => {
@@ -49,6 +53,7 @@ const HabitForm: React.FC<Props> = ({
   const [goal, setGoal] = useState<number>(1);
   const [color, setColor] = useState<typeof CONSTANTS.PRESET_COLORS[number]>(CONSTANTS.PRESET_COLORS[0]);
   const [icon, setIcon] = useState<string | undefined>();
+  const [effects, setEffects] = useState<Habit.Effect[]>([]);
   const [showIconSelect, setShowIconSelect] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -63,6 +68,7 @@ const HabitForm: React.FC<Props> = ({
         setGoal(editedHabit.goal ?? 1);
         setColor(editedHabit.bgColor as typeof CONSTANTS.PRESET_COLORS[number]);
         setIcon(editedHabit.icon);
+        setEffects(editedHabit.effects);
       } else {
         setName('');
         setType('checkbox');
@@ -71,6 +77,7 @@ const HabitForm: React.FC<Props> = ({
         setGoal(1);
         setColor(CONSTANTS.PRESET_COLORS[0]);
         setIcon(undefined);
+        setEffects([]);
       }
     }
   }, [isOpen, editedHabit]);
@@ -83,8 +90,10 @@ const HabitForm: React.FC<Props> = ({
 
     try {
       const today = getTodayString();
+      const id = editedHabit?.id || `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
+      const cleanedEffects = sanitizeEffects(effects, id);
       const habitProps: Habit.Habit = {
-        id: editedHabit?.id || `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
+        id,
         name: name.trim(),
         type,
         frequency,
@@ -92,7 +101,7 @@ const HabitForm: React.FC<Props> = ({
         goal: type === 'quantity' ? goal : 1,
         bgColor: color,
         icon,
-        listOrder: editedHabit?.listOrder ?? 0,
+        listOrder: editedHabit?.listOrder,
         quantity: editedHabit?.history[today]?.quantity ?? 0,
         history: editedHabit?.history ?? {
           [today]: {
@@ -101,6 +110,7 @@ const HabitForm: React.FC<Props> = ({
           },
         },
         widgets: editedHabit?.widgetAssignment,
+        effects: cleanedEffects.length > 0 ? cleanedEffects : undefined,
       };
 
       await HabitEntity.create(habitProps);
@@ -167,7 +177,7 @@ const HabitForm: React.FC<Props> = ({
             <IonItem>
               <IonSegment
                 value={frequency}
-                onIonChange={e => setFrequency(e.detail.value as any)}
+                onIonChange={e => setFrequency(e.detail.value as 'daily' | 'weekly' | 'monthly')}
                 style={segmentButtonStyles}
               >
                 <IonSegmentButton value="daily">
@@ -225,6 +235,16 @@ const HabitForm: React.FC<Props> = ({
                 />
               </div>
             </IonItem>
+
+            <HabitEffectsEditor
+              sourceHabitId={editedHabit?.id}
+              sourceType={type}
+              sourceUnit={unit}
+              accentColor={color}
+              effects={effects}
+              allHabits={allHabits}
+              onChange={setEffects}
+            />
           </IonList>
           {/* Hidden submit button to enable enter key submission */}
           <button type="submit" style={{ display: 'none' }} />

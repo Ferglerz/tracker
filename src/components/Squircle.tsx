@@ -142,10 +142,11 @@ export const Squircle: React.FC<{
         const updateDimensions = () => {
             if (containerRef.current) {
                 const rect = containerRef.current.getBoundingClientRect();
-                setDimensions({
-                    width: rect.width,
-                    height: rect.height
-                });
+                setDimensions(prev =>
+                    prev.width === rect.width && prev.height === rect.height
+                        ? prev
+                        : { width: rect.width, height: rect.height },
+                );
             }
         };
 

@@ -26,10 +26,18 @@ export const QuantityInputs: React.FC<Props> = ({ unit, goal, onUnitChange, onGo
       <IonInput
         type="number"
         min="0"
+        step="any"
         value={goal?.toString() ?? ''}
-        onIonChange={e => {
+        onIonInput={e => {
           const val = e.detail.value;
-          onGoalChange(val ? parseInt(val, 10) : 1);
+          if (val === '' || val === null || val === undefined) {
+            onGoalChange(0);
+            return;
+          }
+          const parsed = Number(val);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            onGoalChange(parsed);
+          }
         }}
       />
     </IonItem>
